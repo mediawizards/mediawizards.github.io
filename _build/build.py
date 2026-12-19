@@ -85,6 +85,62 @@ def page(title: str, desc: str, canonical: str, body: str, schema=None, robots: 
 """
 
 
+APP_CATEGORY = {  # schema.org applicationCategory per Denwix topic
+    "SEO": "BusinessApplication", "Images": "MultimediaApplication", "Developer": "DeveloperApplication",
+    "Text": "UtilitiesApplication", "Web & network": "UtilitiesApplication", "Security": "SecurityApplication",
+    "Converters & calculators": "UtilitiesApplication", "Email": "CommunicationApplication",
+    "Audio & media": "MultimediaApplication",
+}
+
+
+def build_schema(desc: str, shown: list, total: int) -> dict:
+    """One JSON-LD @graph: Organization, WebSite, CollectionPage, ItemList of the listed tools, and the crawler."""
+    org_id, site_id, page_id = "https://denwix.com/#organization", f"{SITE}/#website", f"{SITE}/#webpage"
+    logo = {"@type": "ImageObject", "@id": f"{SITE}/#logo", "url": f"{SITE}/og.jpg",
+            "contentUrl": f"{SITE}/og.jpg", "width": 1024, "height": 768, "caption": "Denwix logo"}
+    tools_list = {
+        "@type": "ItemList", "@id": f"{SITE}/#tools",
+        "name": "Popular Denwix tools by topic",
+        "numberOfItems": len(shown),
+        "itemListOrder": "https://schema.org/ItemListUnordered",
+        "itemListElement": [
+            {"@type": "ListItem", "position": i, "item": {
+                "@type": "WebApplication", "@id": t["url"] + "#app", "name": t["name"], "url": t["url"],
+                "applicationCategory": APP_CATEGORY.get(cat, "UtilitiesApplication"),
+                "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript",
+                "isAccessibleForFree": True, "publisher": {"@id": org_id}}}
+            for i, (t, cat) in enumerate(shown, 1)
+        ],
+    }
+    crawler = {
+        "@type": "SoftwareApplication", "@id": "https://denwix.com/denwix-seo-crawler/#software",
+        "name": "Denwix SEO Crawler", "url": "https://denwix.com/denwix-seo-crawler/",
+        "applicationCategory": "BusinessApplication", "applicationSubCategory": "SEO spider",
+        "operatingSystem": "Windows 10, Windows 11 (x64)",
+        "description": "Desktop SEO crawler that checks every page of a site for broken links, redirects, "
+                       "missing titles and other SEO problems. The free version crawls up to 1,000 URLs.",
+        "offers": {"@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD",
+                   "url": "https://denwix.com/denwix-seo-crawler/"},
+        "publisher": {"@id": org_id},
+    }
+    return {"@context": "https://schema.org", "@graph": [
+        {"@type": "Organization", "@id": org_id, "name": "Denwix", "url": "https://denwix.com/",
+         "logo": {"@id": f"{SITE}/#logo"}, "image": {"@id": f"{SITE}/#logo"},
+         "sameAs": [x[1] for x in SOCIAL if "wa.me" not in x[1]]},
+        logo,
+        {"@type": "WebSite", "@id": site_id, "url": f"{SITE}/", "name": "Denwix tools overview",
+         "description": desc, "inLanguage": "en", "publisher": {"@id": org_id}},
+        {"@type": "CollectionPage", "@id": page_id, "url": f"{SITE}/",
+         "name": "Denwix \u2014 Free SEO, Image, Developer and Text Tools", "description": desc,
+         "inLanguage": "en", "isPartOf": {"@id": site_id}, "about": {"@id": org_id},
+         "primaryImageOfPage": {"@id": f"{SITE}/#logo"}, "mainEntity": {"@id": f"{SITE}/#tools"},
+         "hasPart": {"@id": "https://denwix.com/denwix-seo-crawler/#software"},
+         "significantLink": ["https://denwix.com/free-tools/", "https://denwix.com/seo-checker/"]},
+        tools_list,
+        crawler,
+    ]}
+
+
 def main() -> None:
     tools = json.load(open(os.path.join(HERE, "tools.json"), encoding="utf-8"))
     by_cat: dict = {}
@@ -92,8 +148,10 @@ def main() -> None:
         by_cat.setdefault(t["category"], []).append(t)
 
     sections = []
+    shown = []  # (tool, category) in page order, for the ItemList schema
     for cat, heading, line in CATS:
         items = by_cat.get(cat, [])[:PER_CAT]
+        shown += [(t, cat) for t in items]
         if not items:
             continue
         links = "\n".join(f'        <li><a href="{t["url"]}" rel="noopener">{html.escape(t["name"])}</a></li>' for t in items)
@@ -139,12 +197,7 @@ def main() -> None:
     title = "Denwix \u2014 Free SEO, Image, Developer and Text Tools"
     desc = (f"Denwix offers {len(tools)} free web tools: SEO checker, image converter, JSON formatter, "
             "password generator and more. No sign-up, many run in your browser.")
-    schema = [
-        {"@context": "https://schema.org", "@type": "WebSite", "name": "Denwix", "url": f"{SITE}/",
-         "description": desc, "inLanguage": "en"},
-        {"@context": "https://schema.org", "@type": "Organization", "name": "Denwix", "url": "https://denwix.com/",
-         "sameAs": [s[1] for s in SOCIAL if "wa.me" not in s[1]]},
-    ]
+    schema = build_schema(desc, shown, len(tools))
     w = lambda name, text: open(os.path.join(ROOT, name), "w", encoding="utf-8", newline="\n").write(text)
     w("index.html", page(title, desc, f"{SITE}/", body, schema))
     w("404.html", page("Page not found \u2014 Denwix", "This page could not be found.", f"{SITE}/",
